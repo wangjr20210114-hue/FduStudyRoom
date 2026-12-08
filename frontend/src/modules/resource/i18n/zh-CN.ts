@@ -1,5 +1,10 @@
 export default {
   "title": "教室",
+  "directory": {
+    "source": "复旦大学总务处教室名录",
+    "timetable": "实时课表尚未接入。",
+    "capacity": "初始容量来源（2018 年）"
+  },
   "manage": "教室管理",
   "actions": {
     "addRoom": "新增教室",

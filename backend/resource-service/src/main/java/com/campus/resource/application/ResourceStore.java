@@ -128,7 +128,7 @@ import tools.jackson.databind.json.JsonMapper;
         event(UUID.randomUUID(),"ADMIN",id,version,kind,room,fingerprint(data),data,now(),false);
     }
     public Map<String,Object> room(UUID id,boolean lock){
-        var a=db.query("SELECT * FROM resource.rooms WHERE id=?"+(lock?" FOR UPDATE":""),(rs,n)->map("id",rs.getObject("id",UUID.class),"code",rs.getString("code"),"name",rs.getString("name"),"campus",rs.getString("campus"),"building",rs.getString("building"),"capacity",rs.getInt("capacity"),"departmentCode",rs.getString("department_code"),"openTime",rs.getObject("open_time",LocalTime.class).toString(),"closeTime",rs.getObject("close_time",LocalTime.class).toString(),"bookingEnabled",rs.getBoolean("booking_enabled"),"enabled",rs.getBoolean("enabled"),"version",rs.getInt("version")),id);
+        var a=db.query("SELECT * FROM resource.rooms WHERE id=?"+(lock?" FOR UPDATE":""),(rs,n)->map("id",rs.getObject("id",UUID.class),"code",rs.getString("code"),"name",rs.getString("name"),"campus",rs.getString("campus"),"building",rs.getString("building"),"externalCode",rs.getString("external_code"),"capacity",rs.getInt("capacity"),"departmentCode",rs.getString("department_code"),"openTime",rs.getObject("open_time",LocalTime.class).toString(),"closeTime",rs.getObject("close_time",LocalTime.class).toString(),"bookingEnabled",rs.getBoolean("booking_enabled"),"enabled",rs.getBoolean("enabled"),"version",rs.getInt("version")),id);
         if(a.isEmpty())throw new ApiException(404,"ROOM_NOT_FOUND");
         return a.getFirst();
     }

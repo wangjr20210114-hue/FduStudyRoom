@@ -1,5 +1,10 @@
 export default {
   "title": "Rooms",
+  "directory": {
+    "source": "Fudan General Affairs classroom directory",
+    "timetable": "Live timetable unavailable.",
+    "capacity": "Initial capacities (2018 inventory)"
+  },
   "manage": "Manage rooms",
   "actions": {
     "addRoom": "Add room",
