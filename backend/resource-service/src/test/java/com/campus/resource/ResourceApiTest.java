@@ -124,11 +124,15 @@ import static org.junit.jupiter.api.Assertions.*;
         assertFalse(tree(initial).path("initialized").asBoolean());
         assertEquals(403,call(user,"POST",api+"/initialize",null,false).statusCode());
         assertEquals(400,call(member,"POST",api+"/initialize",map("roomId",OTHER.toString()),false).statusCode());
-        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
-            var one = workers.submit(() -> call(member,"POST",api+"/initialize",null,false));
-            var two = workers.submit(() -> call(member,"POST",api+"/initialize",null,false));
-            assertEquals(200, one.get(25, TimeUnit.SECONDS).statusCode());
-            assertEquals(200, two.get(25, TimeUnit.SECONDS).statusCode());
+        var token = tree(call(member,"GET","/api/auth/csrf",null,false));
+        var request = HttpRequest.newBuilder(URI.create(base+api+"/initialize"))
+                .header(token.path("headerName").asText(), token.path("token").asText())
+                .timeout(Duration.ofSeconds(20)).POST(HttpRequest.BodyPublishers.noBody()).build();
+        var one = member.sendAsync(request,HttpResponse.BodyHandlers.ofString());
+        var two = member.sendAsync(request,HttpResponse.BodyHandlers.ofString());
+        for (var result : List.of(one, two)) {
+            var response = result.get(25, TimeUnit.SECONDS);
+            assertEquals(200,response.statusCode(),response.body());
         }
         var first = tree(call(member,"GET",api,null,false));
         assertTrue(first.path("initialized").asBoolean());
