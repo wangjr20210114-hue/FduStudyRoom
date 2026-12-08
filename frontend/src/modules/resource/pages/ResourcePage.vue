@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed,onMounted,onUnmounted,ref,shallowRef,watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthSession } from '@/modules/auth/model/auth-session'
 import { AppAlert,AppButton,AppLoading,AppPanel,AppStatusTag } from '@/shared/components'
@@ -18,7 +18,19 @@ const seats=ref<Seat[]>([]),socketFilter=ref(''),seatsLoading=ref(false),seatsEr
 const roomForm=ref<Room|null|undefined>(),seatForm=ref<Seat|null|undefined>(),roomSaving=ref(false),seatSaving=ref(false),roomError=shallowRef<unknown>(null),seatError=shallowRef<unknown>(null)
 const starts=ref(''),ends=ref(''),querying=ref(false),available=ref<AvailableSeat[]|null>(null),queryError=shallowRef<unknown>(null),confirmedInterval=ref<{startsAt:string;endsAt:string}|null>(null)
 let roomController:AbortController|undefined,seatController:AbortController|undefined,queryController:AbortController|undefined;let seatSequence=0,querySequence=0
-async function loadRooms(){roomController?.abort();const active=new AbortController();roomController=active;roomsLoading.value=true;roomsError.value=null;try{const values=await getRooms(active.signal);if(active.signal.aborted)return;rooms.value=values;if(!values.some(room=>room.id===selectedId.value))selectedId.value=values[0]?.id??''}catch(error){if(!cancelled(error)&&!active.signal.aborted)roomsError.value=error}finally{if(roomController===active)roomsLoading.value=false}}
+const route = useRoute()
+function selectInitialRoom(values: Room[]) {
+  if (values.some(room => room.id === selectedId.value)) return
+  const requested = values.find(room => room.id === route.query.roomId)
+  selectedId.value = requested?.id ?? values[0]?.id ?? ''
+  if (requested?.externalCode !== 'studyroom-demo:v1') return
+  const hour = 3_600_000
+  const nextHour = (Math.floor(Date.now() / hour) + 1) * hour
+  const shanghaiInput = (time: number) => new Date(time + 8 * hour).toISOString().slice(0, 16)
+  starts.value = shanghaiInput(nextHour)
+  ends.value = shanghaiInput(nextHour + hour)
+}
+async function loadRooms(){roomController?.abort();const active=new AbortController();roomController=active;roomsLoading.value=true;roomsError.value=null;try{const values=await getRooms(active.signal);if(active.signal.aborted)return;rooms.value=values;selectInitialRoom(values)}catch(error){if(!cancelled(error)&&!active.signal.aborted)roomsError.value=error}finally{if(roomController===active)roomsLoading.value=false}}
 async function loadSeats(){seatController?.abort();const id=selectedId.value;const number=++seatSequence;if(!id){seats.value=[];return}const active=new AbortController();seatController=active;seatsLoading.value=true;seatsError.value=null;try{const values=await getSeats(id,socketFilter.value,active.signal);if(number===seatSequence&&!active.signal.aborted)seats.value=values}catch(error){if(number===seatSequence&&!cancelled(error)&&!active.signal.aborted)seatsError.value=error}finally{if(number===seatSequence)seatsLoading.value=false}}
 watch([selectedId,socketFilter],loadSeats)
 function clearAvailability(){queryController?.abort();++querySequence;available.value=null;querying.value=false;queryError.value=null;confirmedInterval.value=null}

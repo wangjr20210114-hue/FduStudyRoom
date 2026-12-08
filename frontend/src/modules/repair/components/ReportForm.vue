@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { AppAlert, AppButton, AppPanel } from '@/shared/components'
 import { repairApi, type RepairOrder, type Report, type Room, type Seat } from '../api/repairs'
 import { errorKey, uncertain, validReport } from '../model/presentation'
-const props=defineProps<{enabled:boolean;roomAccess:boolean}>()
+const props=defineProps<{enabled:boolean;roomAccess:boolean;initialRoomId?:string}>()
 const emit=defineEmits<{created:[value:RepairOrder];failure:[error:unknown]}>()
 const {t}=useI18n({useScope:'global'}),k=(key:string)=>t('modules.repair.'+key)
 const rooms=ref<Room[]>([]),seats=ref<Seat[]>([]),roomId=ref(''),seatId=ref(''),description=ref('')
@@ -13,7 +13,12 @@ const controller=new AbortController();let seatsController:AbortController|undef
 onMounted(async()=>{
  if(!props.roomAccess)return
  loading.value=true
- try{rooms.value=await repairApi.rooms(controller.signal)}catch(e){if(alive){error.value='errors.'+errorKey(e);emit('failure',e)}}finally{if(alive)loading.value=false}
+ try {
+  rooms.value = await repairApi.rooms(controller.signal)
+  if (alive && props.initialRoomId && rooms.value.some(room => room.id === props.initialRoomId)) {
+    await chooseRoom(props.initialRoomId)
+  }
+ } catch(e){if(alive){error.value='errors.'+errorKey(e);emit('failure',e)}}finally{if(alive)loading.value=false}
 })
 async function chooseRoom(id:string){
  if(busy.value||unknown.value||blocked.value||!props.enabled)return

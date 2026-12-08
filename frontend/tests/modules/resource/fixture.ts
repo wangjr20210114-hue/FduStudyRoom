@@ -15,6 +15,7 @@ export const room=(id=R1,code='R101'):Room=>({id,code,name:code,campus:'邯郸',
 export const seat=(id=S1,roomId=R1,code='A01',socketType='FIXED'):Seat=>({id,seatId:id,roomId,code,socketType,hasSocket:socketType!=='NONE',enabled:true,version:2})
 function today(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
 export class Fixture {
+  experienceReady = false
   server!:Server;vite!:ViteDevServer;origin='';apiOrigin='';requests:{method:string;path:string;query:Record<string,string>;body:any;headers:Record<string,any>}[]=[]
   rooms:Room[]=[];seats:Seat[]=[];permissions:string[]=[];availabilityIds:string[]|null=null;departmentMatched=true;codeDate=today();codeReads=0;writeDelay=0;failList=false;failCode=false
   reset(){this.rooms=[room(),room(R2,'R102')];this.seats=[seat(),seat(S2,R1,'A02','NONE'),seat('22222222-2222-4222-8222-222222222203',R2,'B01','RAIL')];this.permissions=[...adminPermissions];this.requests=[];this.availabilityIds=null;this.departmentMatched=true;this.codeDate=today();this.codeReads=0;this.writeDelay=0;this.failList=false;this.failCode=false}
@@ -25,6 +26,10 @@ export class Fixture {
    if(path.startsWith('/internal/'))return fail(401,'SERVICE_AUTHENTICATION_REQUIRED')
    if(method!=='GET'&&req.headers['x-csrf-token']!=='resource-fixture-csrf')return fail(403,'CSRF_INVALID')
    if(method!=='GET'&&this.writeDelay)await new Promise(r=>setTimeout(r,this.writeDelay))
+   if(path==='/api/resources/experience' || path==='/api/resources/experience/initialize') {
+     if(method==='POST') this.experienceReady=true
+     return send(200,{initialized:this.experienceReady,roomId:R2,roomName:'预约体验室',enabledSeats:this.experienceReady?8:0,bookingEnabled:true})
+   }
    const codeMatch=path.match(/^\/api\/resources\/rooms\/([^/]+)\/checkin-code$/)
    if(codeMatch){if(!this.permissions.includes('resource:checkin-codes:read'))return fail(403,'FORBIDDEN');this.codeReads++;if(this.failCode)return fail(503,'CHECKIN_CODE_UNAVAILABLE');const r=this.rooms.find(r=>r.id===codeMatch[1]);if(!r)return fail(404,'ROOM_NOT_FOUND');if(!r.enabled)return fail(409,'ROOM_DISABLED');return send(200,{roomId:r.id,roomName:r.name,date:this.codeDate,code:(r.id===R1?'41':'52')+this.codeDate.replaceAll('-','').slice(-4)})}
    if(path==='/api/reservations/availability'){if(!this.permissions.includes('reservation:read'))return fail(403,'FORBIDDEN');const rId=url.searchParams.get('roomId');const start=url.searchParams.get('startsAt')!,end=url.searchParams.get('endsAt')!;if(!start||!end||!(new Date(end)>new Date(start)))return fail(400,'INVALID_RESERVATION_TIME');const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',hourCycle:'h23'}).format(new Date(start)));const result=this.seats.filter(s=>{const r=this.rooms.find(r=>r.id===s.roomId)!;return (!rId||s.roomId===rId)&&s.enabled&&r.enabled&&r.bookingEnabled&&(!r.departmentCode||this.departmentMatched)&&(r.openTime===r.closeTime||(hour>=Number(r.openTime.slice(0,2))&&hour<Number(r.closeTime.slice(0,2))))&&(this.availabilityIds===null||this.availabilityIds.includes(s.id))}).map(s=>({...s,roomName:this.rooms.find(r=>r.id===s.roomId)!.name,roomCode:this.rooms.find(r=>r.id===s.roomId)!.code,campus:'邯郸',building:'教学楼A'}));return send(200,result)}

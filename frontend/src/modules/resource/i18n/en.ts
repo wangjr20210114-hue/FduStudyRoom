@@ -1,4 +1,18 @@
 export default {
+  "experience": {
+    "title": "Experience settings",
+    "room": "Practice room",
+    "loading": "Loading practice room status",
+    "failed": "Could not load experience settings",
+    "refresh": "Check again",
+    "intro": "Set up eight practice seats to try booking, cancellation and repair reports.",
+    "initialize": "Initialize practice seats",
+    "ready": "{name} is initialized with {count} enabled practice seats.",
+    "unavailable": "Booking is currently unavailable for this room.",
+    "book": "Choose a seat",
+    "history": "My reservations",
+    "repair": "Report a problem"
+  },
   "title": "Rooms",
   "directory": {
     "source": "Fudan General Affairs classroom directory",

@@ -1,4 +1,18 @@
 export default {
+  "experience": {
+    "title": "体验设置",
+    "room": "预约体验室",
+    "loading": "正在读取体验室状态",
+    "failed": "无法载入体验设置",
+    "refresh": "重新检查",
+    "intro": "初始化 8 个演示座位，用于练习预约、取消和报修。",
+    "initialize": "初始化体验座位",
+    "ready": "{name}已初始化，已启用 {count} 个演示座位。",
+    "unavailable": "体验室暂未开放预约。",
+    "book": "选座预约",
+    "history": "我的预约",
+    "repair": "提交报修"
+  },
   "title": "教室",
   "directory": {
     "source": "复旦大学总务处教室名录",

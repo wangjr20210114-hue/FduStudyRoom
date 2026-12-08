@@ -22,5 +22,30 @@ export async function saveRoom(id:string|undefined,input:RoomFields,version?:num
 export async function saveSeat(roomId:string,id:string|undefined,input:SeatFields,version?:number){const body:Record<string,string|number|boolean|null>={code:input.code,socketType:input.socketType,enabled:input.enabled};if(version!==undefined)body.expectedVersion=version;return seat(await api.request<unknown>(id?'/resources/seats/'+encodeURIComponent(id):'/resources/rooms/'+encodeURIComponent(roomId)+'/seats',{method:id?'PUT':'POST',body,headers:await csrf()}))}
 export async function availability(roomId:string,startsAt:string,endsAt:string,signal?:AbortSignal):Promise<AvailableSeat[]>{const values=list(await api.request<unknown>('/reservations/availability',{query:{roomId,startsAt,endsAt},signal}));return values.map(value=>{const r=object(value);return{id:text(r.id??r.seatId),roomId:text(r.roomId),code:text(r.code)}})}
 export async function dailyCode(id:string,signal?:AbortSignal):Promise<DailyCode>{const r=object(await api.request<unknown>('/resources/rooms/'+encodeURIComponent(id)+'/checkin-code',{signal}));const result={roomId:text(r.roomId),roomName:text(r.roomName),date:text(r.date),code:text(r.code)};if(result.roomId!==id||!/^\d{4}-\d{2}-\d{2}$/.test(result.date)||!/^\d{6}$/.test(result.code))throw invalid();return result}
+export interface ExperienceStatus {
+  initialized: boolean
+  roomId: string
+  roomName: string
+  enabledSeats: number
+  bookingEnabled: boolean
+}
+
+function experience(value: unknown): ExperienceStatus {
+  const data = object(value)
+  if (typeof data.enabledSeats !== 'number' || !Number.isSafeInteger(data.enabledSeats) || data.enabledSeats < 0) throw invalid()
+  return {
+    initialized: bool(data.initialized), roomId: text(data.roomId), roomName: text(data.roomName),
+    enabledSeats: data.enabledSeats, bookingEnabled: bool(data.bookingEnabled),
+  }
+}
+
+export async function experienceStatus(signal?: AbortSignal) {
+  return experience(await api.request<unknown>('/resources/experience', { signal }))
+}
+
+export async function initializeExperience(signal?: AbortSignal) {
+  return experience(await api.request<unknown>('/resources/experience/initialize', { method: 'POST', headers: await csrf(signal), signal }))
+}
+
 export function resourceMessage(error:unknown){if(error instanceof ApiError){const key=error.code==='STALE_RESOURCE_VERSION'?'changed':['CAPACITY_BELOW_SEAT_COUNT','ROOM_CAPACITY_EXCEEDED'].includes(error.code??'')?'capacity':error.code==='ROOM_DISABLED'?'disabled':null;if(key)return i18n.global.t('modules.resource.errors.'+key)}return getApiErrorMessage(error)}
 export function cancelled(error:unknown){return error instanceof ApiError&&error.kind==='cancelled'}

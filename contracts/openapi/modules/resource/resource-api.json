@@ -1067,6 +1067,79 @@
           }
         ]
       }
+    },
+    "/api/resources/experience": {
+      "get": {
+        "summary": "Read the designated practice room status",
+        "description": "Requires resource:rooms:read and reservation:create.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current practice room status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "403": {
+            "description": "Permission or CSRF check failed"
+          },
+          "404": {
+            "description": "Practice room unavailable"
+          },
+          "409": {
+            "description": "Practice room configuration conflicts with initialization"
+          }
+        }
+      }
+    },
+    "/api/resources/experience/initialize": {
+      "post": {
+        "summary": "Initialize the eight practice seats once",
+        "description": "Requires resource:rooms:read and reservation:create. Accepts no parameters. CSRF token required.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current practice room status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "403": {
+            "description": "Permission or CSRF check failed"
+          },
+          "404": {
+            "description": "Practice room unavailable"
+          },
+          "409": {
+            "description": "Practice room configuration conflicts with initialization"
+          },
+          "400": {
+            "description": "Unexpected initialization parameters"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1494,6 +1567,35 @@
           "historyAvailableFrom",
           "historyComplete"
         ]
+      },
+      "ExperienceStatus": {
+        "type": "object",
+        "required": [
+          "initialized",
+          "roomId",
+          "roomName",
+          "enabledSeats",
+          "bookingEnabled"
+        ],
+        "properties": {
+          "initialized": {
+            "type": "boolean"
+          },
+          "roomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roomName": {
+            "type": "string"
+          },
+          "enabledSeats": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bookingEnabled": {
+            "type": "boolean"
+          }
+        }
       }
     }
   }

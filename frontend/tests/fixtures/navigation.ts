@@ -29,10 +29,10 @@ export const roleProfiles: Record<typeof roleCodes[number], CurrentUser> = {
 
 // Fresh backend defaults; role labels do not grant access in production.
 export const rolePaths = {
-  USER: ['/workspace', '/rooms', '/reservations', '/room-requests', '/repairs', '/maintenance/history', '/notifications'],
-  SYSTEM_ADMIN: ['/workspace', '/rooms', '/manage/rooms', '/reservations', '/manage/reservations',
+  USER: ['/workspace', '/rooms', '/settings/experience', '/reservations', '/room-requests', '/repairs', '/maintenance/history', '/notifications'],
+  SYSTEM_ADMIN: ['/workspace', '/rooms', '/manage/rooms', '/settings/experience', '/reservations', '/manage/reservations',
     '/room-requests', '/manage/approvals', '/repairs', '/manage/repairs', '/maintenance/tasks',
     '/maintenance/history', '/system/users', '/system/settings', '/statistics', '/audit', '/notifications'],
-  MAINTAINER: ['/workspace', '/rooms', '/reservations', '/room-requests', '/repairs',
+  MAINTAINER: ['/workspace', '/rooms', '/settings/experience', '/reservations', '/room-requests', '/repairs',
     '/maintenance/tasks', '/maintenance/history', '/notifications'],
 }

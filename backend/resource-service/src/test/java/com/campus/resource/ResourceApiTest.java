@@ -113,6 +113,36 @@ import static org.junit.jupiter.api.Assertions.*;
         db.update("INSERT INTO resource.rooms(id,code,name,campus,building,capacity,open_time,close_time,booking_enabled) VALUES(?, 'R101','R101','Handan','A',4,'08:00','22:00',true),(?,'R102','R102','Handan','A',4,'08:00','22:00',true)",ROOM,OTHER);
         if(exists("resource.seats"))db.update("INSERT INTO resource.seats(id,room_id,code,socket_type) VALUES(?,?,'A01','FIXED'),(?,?,'A02','NONE'),(?,?,'B01','NONE')",SEAT,ROOM,SEAT2,ROOM,OTHERSEAT,OTHER);
     }
+    @Test void experienceInitializationIsBoundedAndRepeatable() throws Exception {
+        String api = "/api/resources/experience";
+        UUID demoRoom = UUID.fromString("6b809f5d-184d-4d3c-a0a8-328192fb92c0");
+        db.update("INSERT INTO resource.rooms(id,code,name,campus,building,external_code,capacity,open_time,close_time,booking_enabled) VALUES(?, 'EXP-101','预约体验室','体验校区','体验教学楼','studyroom-demo:v1',8,'00:00','00:00',true)", demoRoom);
+        HttpClient member = client();
+        assertEquals(201, call(member,"POST","/api/auth/register",map("loginName","experience-"+UUID.randomUUID().toString().substring(0,8),"password",PASS),false).statusCode());
+        var initial = call(member,"GET",api,null,false);
+        assertEquals(200, initial.statusCode(), "ordinary member can see initialization status");
+        assertFalse(tree(initial).path("initialized").asBoolean());
+        assertEquals(403,call(user,"POST",api+"/initialize",null,false).statusCode());
+        assertEquals(400,call(member,"POST",api+"/initialize",map("roomId",OTHER.toString()),false).statusCode());
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var one = workers.submit(() -> call(member,"POST",api+"/initialize",null,false));
+            var two = workers.submit(() -> call(member,"POST",api+"/initialize",null,false));
+            assertEquals(200, one.get(25, TimeUnit.SECONDS).statusCode());
+            assertEquals(200, two.get(25, TimeUnit.SECONDS).statusCode());
+        }
+        var first = tree(call(member,"GET",api,null,false));
+        assertTrue(first.path("initialized").asBoolean());
+        assertEquals(demoRoom.toString(),first.path("roomId").asText());
+        assertEquals(8,first.path("enabledSeats").asInt());
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM resource.resource_operations WHERE room_id=? AND kind='INITIALIZE'",Integer.class,demoRoom));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM resource.seats WHERE room_id=? AND code LIKE 'EXP-%'",Integer.class,OTHER));
+        var seatIds = db.queryForList("SELECT id FROM resource.seats WHERE room_id=? ORDER BY code",UUID.class,demoRoom);
+        db.update("UPDATE resource.seats SET enabled=false WHERE id=?",seatIds.getFirst());
+        assertEquals(7,tree(call(member,"POST",api+"/initialize",null,false)).path("enabledSeats").asInt());
+        assertEquals(seatIds,db.queryForList("SELECT id FROM resource.seats WHERE room_id=? ORDER BY code",UUID.class,demoRoom));
+        assertEquals(403,call(member,"POST","/api/resources/rooms",map(),false).statusCode());
+    }
+
     void clock(String hhmm){
         app.getBean(TestClock.class).now=Instant.parse("2030-06-03T"+hhmm+":00Z");
     }

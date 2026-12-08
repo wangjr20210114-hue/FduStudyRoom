@@ -174,6 +174,7 @@ function poll(){
 function visibility(){if(document.visibilityState==='visible')poll()}
 watch(()=>user.value?.id,()=>{listController?.abort();clearPrivate();rows.value=[];candidates.value=[];showForm.value=false;createdReceipt.value=null;pending.value=null;lastReceipt.value=null;evaluation.value=null;commandUnknown.value=false;evaluationUnknown.value=false})
 onMounted(async()=>{
+ if(mode.value==='repairs' && uuid(route.query.roomId) && has(user.value,'repair:report')) showForm.value=true
  await Promise.all([loadList(),loadCandidates()])
  const id=route.query.orderId
  if(typeof id==='string'&&uuid(id)&&has(user.value,'repair:history:read')){selectedId.value=id;try{await readDetail()}catch{/* Access remains server-authoritative. */}}
@@ -188,7 +189,7 @@ onBeforeUnmount(()=>{alive=false;lifetime.abort();listController?.abort();detail
   <AppAlert v-if="notice" type="info" :title="k(notice)" />
   <AppButton v-if="scopeLeft&&lastReceipt" data-test="retry-command" :loading="busy" @click="retryCommand">{{ k('retryCommand') }}</AppButton>
   <AppButton v-if="mode==='repairs'&&has(user,'repair:report')" data-test="new-repair" :disabled="blockedSelection" @click="showForm=!showForm">{{ k(showForm?'close':'new') }}</AppButton>
-  <ReportForm v-if="showForm&&has(user,'repair:report')" :enabled="has(user,'repair:report')" :room-access="has(user,'resource:rooms:read')" @created="created" @failure="formFailure" />
+  <ReportForm v-if="showForm&&has(user,'repair:report')" :enabled="has(user,'repair:report')" :initial-room-id="typeof route.query.roomId==='string'?route.query.roomId:undefined" :room-access="has(user,'resource:rooms:read')" @created="created" @failure="formFailure" />
   <AppPanel v-if="createdReceipt&&!has(user,'repair:history:read')" :title="k('submitted')"><p>{{ createdReceipt.id }}</p><p>{{ k('reportInfo') }}</p></AppPanel>
   <AppPanel v-if="has(user,'repair:history:read')">
    <template #actions><AppButton v-if="!selected" data-test="refresh" :disabled="listLoading" @click="refresh">{{ k('refresh') }}</AppButton></template>
