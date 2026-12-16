@@ -13,9 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/team"))
 import github_publish
 from policy import PolicyError, git, git_run
 
-REF = "refs/heads/codex/six-workflow"
+REF = "refs/heads/codex/final"
 REMOTE = "https://github.com/wangjr20210114-hue/FduStudyRoom.git"
 MESSAGE = "feat(M02): 教室筛选\n\n- 支持按校区筛选\n\nRequirements: RES-01\n"
+SIGNER = {"login": "member-2", "id": 102, "slot": "b"}
 
 
 class PublishTests(unittest.TestCase):
@@ -31,7 +32,7 @@ class PublishTests(unittest.TestCase):
         override = patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"})
         override.start()
         self.addCleanup(override.stop)
-        git(self.root, "init", "--initial-branch=codex/six-workflow")
+        git(self.root, "init", "--initial-branch=codex/final")
         git(self.root, "config", "user.name", "Local fixture")
         git(self.root, "config", "user.email", "fixture@example.invalid")
         (self.root / "room.txt").write_bytes(b"original\n" * 20)
@@ -77,6 +78,11 @@ class PublishTests(unittest.TestCase):
     def publish(self, body, number=1):
         return github_publish.publish(self.root, base=self.base, patch=body, message=MESSAGE,
                                       login=f"member-{number}", user_id=100 + number)
+
+    def sign(self, body, parent, **overrides):
+        options = dict(base=self.base, patch=body, message=MESSAGE, login="member-1", user_id=101,
+                       committer=SIGNER, expected_tip=parent)
+        return github_publish.publish(self.root, **{**options, **overrides})
 
     def tip(self):
         return git(self.remote, "rev-parse", REF).decode().strip()
@@ -132,6 +138,75 @@ class PublishTests(unittest.TestCase):
         first = commits.index(history[-1])
         self.assertEqual(history[-1], self.publish(changes[first], first))
         self.assertEqual(history[0], self.tip(), "Retry must not add a duplicate submission")
+
+    def test_ordered_delivery_requires_both_signer_and_exact_parent(self):
+        body = self.change("signed.txt", b"member")
+        for parent, signer in ((None, SIGNER), (self.base, None), ("HEAD", SIGNER), (self.base, {})):
+            with self.subTest(parent=parent, signer=signer), self.assertRaises(PolicyError):
+                self.sign(body, parent, committer=signer)
+        self.assertEqual(self.base, self.tip())
+
+    def test_ordered_delivery_preserves_author_and_verifies_exact_receipt_on_retry(self):
+        parent = self.publish(self.change("previous.txt", b"prior slot"))
+        body = self.change("signed.txt", b"member")
+        commit = self.sign(body, parent)
+        self.assertEqual(commit, self.tip())
+        info = git(self.remote, "show", "-s", "--format=format:%P%n%an <%ae>%n%cn <%ce>%n%B", commit)
+        self.assertEqual(f"{parent}\nmember-1 <101+member-1@users.noreply.github.com>\n"
+                         f"member-2 <102+member-2@users.noreply.github.com>\n{MESSAGE}", info.decode())
+        self.assertEqual(commit, self.sign(body, parent))
+        for changed in (dict(expected_tip=self.base), dict(login="another"), dict(user_id=999),
+                        dict(committer={**SIGNER, "login": "another"}), dict(committer={**SIGNER, "id": 999}),
+                        dict(message=MESSAGE + "extra\n"), dict(patch=self.change("signed.txt", b"other"))):
+            with self.subTest(changed=changed), self.assertRaisesRegex(PolicyError, "EXPECTED_TIP_MISMATCH"):
+                self.sign(body, parent, **changed)
+        self.assertEqual(commit, self.tip())
+
+    def test_plain_commit_never_counts_as_another_members_receipt(self):
+        body = self.change("signed.txt", b"member")
+        plain = self.publish(body)
+        with self.assertRaisesRegex(PolicyError, "EXPECTED_TIP_MISMATCH"):
+            self.sign(body, self.base)
+        with self.assertRaisesRegex(PolicyError, "CONFLICT_REQUIRES_HUMAN"):
+            self.sign(body, plain)
+        self.assertEqual(plain, self.tip())
+
+    def test_ordered_delivery_never_retries_on_a_new_parent(self):
+        other = self.change("other.txt", b"other")
+        body = self.change("signed.txt", b"member")
+        attempts = []
+
+        def advance(root, *args, **kwargs):
+            if "push" in args:
+                attempts.append(args)
+                with patch.object(github_publish, "git_run", self.local_git):
+                    self.publish(other, 3)
+            return self.local_git(root, *args, **kwargs)
+
+        with patch.object(github_publish, "git_run", advance):
+            with self.assertRaisesRegex(PolicyError, "EXPECTED_TIP_MISMATCH"):
+                self.sign(body, self.base)
+        self.assertEqual(1, len(attempts))
+        self.assertEqual(b"other", git(self.remote, "show", REF + ":other.txt"))
+        self.assertNotIn(b"signed.txt", git(self.remote, "ls-tree", "--name-only", REF))
+
+    def test_ordered_receipt_must_still_be_tip_when_read_back(self):
+        other = self.change("other.txt", b"other")
+        body = self.change("signed.txt", b"member")
+
+        def advance_after_push(root, *args, **kwargs):
+            result = self.local_git(root, *args, **kwargs)
+            if "push" in args:
+                with patch.object(github_publish, "git_run", self.local_git):
+                    self.publish(other, 3)
+            return result
+
+        with patch.object(github_publish, "git_run", advance_after_push):
+            with self.assertRaisesRegex(PolicyError, "EXPECTED_TIP_MISMATCH"):
+                self.sign(body, self.base)
+        with self.assertRaisesRegex(PolicyError, "EXPECTED_TIP_MISMATCH"):
+            self.sign(body, self.base)
+        self.assertEqual(b"2", git(self.remote, "rev-list", "--count", self.base + ".." + REF).strip())
 
     def test_same_file_different_hunks_require_human(self):
         first = self.change("room.txt", b"first\n" + b"original\n" * 19)

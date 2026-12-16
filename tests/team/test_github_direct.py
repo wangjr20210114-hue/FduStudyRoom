@@ -79,7 +79,7 @@ class DirectTests(unittest.TestCase):
         self.assertNotIn(row["ticket"], str(info))
         self.assertNotIn(run, str(info))
         self.assertNotIn("error", info)
-        with patch.object(direct, "publish") as publish:
+        with patch("final_delivery.publish") as publish:
             with self.assertRaisesRegex(PolicyError, "NOT_READY"):
                 direct.submit(self.root, self.other, run)
             publish.assert_not_called()
@@ -104,7 +104,7 @@ class DirectTests(unittest.TestCase):
                 patch("urllib.request.getproxies", return_value={"https": "http://user:pw@localhost:6789"}):
             self.assertNotIn("HTTPS_PROXY", github_publish.transport_env())
 
-    def test_single_submit_checks_evidence_and_publishes_once(self):
+    def test_staging_checks_evidence_and_does_not_push(self):
         # Exercise the same checkpoint artifacts as the existing workflow suite.
         import test_workflow
         import github_publish
@@ -149,11 +149,13 @@ class DirectTests(unittest.TestCase):
                 direct.submit(root, self.other, run)
             test.write_bytes(original)
             receipt = direct.submit(root, self.other, run, kind="test")
+            self.assertEqual(receipt["state"], "STAGED")
             self.assertEqual(direct.submit(root, self.other, run), receipt)
-        sha = git(remote, "rev-parse", BRANCH).decode().strip()
-        self.assertEqual(receipt["id"], sha)
-        self.assertEqual(git(remote, "show", sha + ":frontend/tests/modules/resource/save.test.ts"), original)
-        self.assertEqual(git(remote, "log", "-1", "--format=%an").decode().strip(), self.other["login"])
+            self.assertEqual(git(remote, "rev-parse", BRANCH), git(root, "rev-parse", "HEAD"))
+            from final_delivery import queue, push
+            self.assertEqual(queue(root)["ready"], ["b"])
+            with self.assertRaisesRegex(PolicyError, "INCOMPLETE"):
+                push(root, self.other, "b")
         self.assertEqual(git(tree, "diff", "--cached"), b"")
-        self.assertEqual(direct.published(remote)[("b", "frontend", "RES-01")], sha)
-        self.assertEqual(direct.batch(root, self.other)[0]["requirements"], [])
+        self.assertFalse(direct.published(root))
+        self.assertFalse(direct.batch(root, self.other, start=True)[0]["launch"])

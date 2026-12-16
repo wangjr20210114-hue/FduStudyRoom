@@ -10,7 +10,9 @@ from policy import PolicyError
 
 HOST = 'github.com'
 REPO = 'wangjr20210114-hue/FduStudyRoom'
-BRANCH = 'codex/six-workflow'
+BRANCH = 'codex/final'
+# SUP-04 -> IAM-07, IAM -> resources, then independent consuming modules.
+ORDER = "fabcde"
 REMOTE = f'https://{HOST}/{REPO}.git'
 
 # Pin slot ownership independently of editable display names in the manifest.

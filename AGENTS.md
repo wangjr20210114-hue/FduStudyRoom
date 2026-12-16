@@ -2,7 +2,7 @@
 
 本规则约束业务成员的限界开发；协调人按用户授权优化基线时另行记录公共变更并交付评审，不冒充普通模块任务。
 
-**GitHub 协作分支例外（2026-12-16）**：用户授权在 `wangjr20210114-hue/FduStudyRoom` 的 `codex/six-workflow` 分支临时直交。此模式由 `campus-global` 调用 `scripts/github_team.py`，用本机 GitHub 账号、数值 ID、仓库写权限和 `spec/github-team.json` 核验分工，取代下文的缓冲站身份及交付步骤。组长可代管六个模块，提交署名仍为实际操作者。每单保留模块隔离、测试证据和回归，禁止自动处理冲突、强推、合并和直推主分支。此模式不联系缓冲站，不进入 Gitee 队列。旧工作单继续使用原流程。
+**最终版分支（2026-12-16）**。在 `wangjr20210114-hue/FduStudyRoom` 的 `codex/final` 上采用 [组长本机代跑与成员交付](docs/workflow/github-direct.md)。`campus-global` 调用 `scripts/github_team.py`，通过 GitHub 用户名、数值 ID、写权限和 `spec/github-team.json` 核验身份。组长用自己的账号派发六个模块，保留模块隔离和 TDD。成果先留在本机。每位成员亲自授权后按 F、A、B、C、D、E 顺序推送各自模块，真实开发者为作者，签收成员为提交者。每次推送跑 CI，仅整批交齐并通过检查才能更新华为体验站。此约定替代下文的缓冲站、Gitee 和每次自动部署条款。旧分支不变。
 
 读取 `spec/modules.json`、`spec/requirements.json` 和当前任务所属 skill。应用栈固定为 TypeScript/Vue 3、Java 21/Spring Boot 4.1.2、PostgreSQL；Python仅用于开发工具。
 

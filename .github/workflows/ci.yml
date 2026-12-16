@@ -9,7 +9,12 @@ permissions:
 jobs:
   verify-package:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 25
+    outputs:
+      final_ready: ${{ steps.final_batch.outputs.ready }}
     services:
       postgres:
         image: postgres:18
@@ -32,7 +37,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: ${{ github.ref == 'refs/heads/codex/final' && 7 || 2 }}
+      - name: Check the six deliveries on codex/final
+        id: final_batch
+        if: github.ref == 'refs/heads/codex/final' && github.event_name == 'push'
+        env:
+          PREVIOUS_COMMIT: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/final_gate.py --verify-pushers
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -107,7 +119,9 @@ jobs:
           path: /tmp/product.tar.gz
           retention-days: 7
   deploy-huawei:
-    if: github.event_name != 'pull_request' && vars.HUAWEI_SITE_READY == 'true'
+    if: >-
+      github.event_name != 'pull_request' && vars.HUAWEI_SITE_READY == 'true' &&
+      (github.ref != 'refs/heads/codex/final' || needs.verify-package.outputs.final_ready == 'true')
     needs: verify-package
     runs-on: ubuntu-latest
     timeout-minutes: 20

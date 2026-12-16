@@ -42,7 +42,7 @@ def skill_manifest(root):
         path=Path(root)/name
         if path.is_file():engine[name]=digest(path.read_bytes())
     for name in ("scripts/github_team.py", "spec/github-team.json", "tools/team/github_identity.py",
-                 "tools/team/github_direct.py", "tools/team/github_publish.py"):
+                 "tools/team/github_direct.py", "tools/team/github_publish.py", "tools/team/final_delivery.py"):
         path = Path(root) / name
         if path.is_file():
             engine[name] = digest(path.read_bytes())
@@ -247,6 +247,8 @@ def next_action(state, selected=None):
         ids=active_ids(item)
         if item["submission"] and item["submission"]["state"] in ("VERIFIED","PUBLISHED"):
             continue
+        if state.get("handoff") and not item["submission"]:
+            return {"module":module, "stage":"awaiting_owner", "requirements":ids}
         if item["submission"]:
             waits.append({"module":module,"status":item["submission"]["state"],"id":item["submission"]["id"]});continue
         if not ids:continue
@@ -272,6 +274,7 @@ def checkpoint(root, identifier, module, stage, artifact=None, reset=False):
         if skill_manifest(root)["sha256"]!=state["skills"]["sha256"]:raise PolicyError("WORKFLOW_SKILL_VERSION_CHANGED")
         item=state["modules"][module]
         if item["submission"]:raise PolicyError("SUBMISSION_ALREADY_PENDING")
+        if state.get("handoff"):raise PolicyError("HANDOFF_FROZEN")
         if reset:
             for key in STAGES[STAGES.index(stage):]:item["checkpoints"].pop(key,None)
             event(state,"INVALIDATE",module=module,stage=stage);save(path,state);return state
@@ -327,7 +330,7 @@ def block(root,identifier,module,requirement,kind,reason,resume_when):
     path=state_path(root,identifier)
     with state_lock(path):
         state=read(path);item=state["modules"][module]
-        if requirement not in item["targets"] or item["submission"]:raise PolicyError("INVALID_BLOCKED_REQUIREMENT")
+        if requirement not in item["targets"] or item["submission"] or state.get("handoff"):raise PolicyError("INVALID_BLOCKED_REQUIREMENT")
         item["blocked"][requirement]={"kind":kind,"reason":reason,"resume_when":resume_when,"at":now()}
         for key in STAGES[2:]:item["checkpoints"].pop(key,None)
         event(state,"BLOCK",module=module,requirement=requirement);save(path,state)

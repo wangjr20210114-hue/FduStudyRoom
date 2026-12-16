@@ -7,7 +7,7 @@ description: 按工作单完成 FduStudyRoom 的需求分析、测试、开发�
 
 ## 执行条件与输入
 
-**直交单**由 [GitHub 直交流程](../../github-direct.md)核验和派发，已有独立工作区。仅复用本页 Stage 2–8 的容器、需求、TDD 和回归方法及 Stage 10 的站点核验。直交入口负责提交，不调用成员包命令。
+**最终版**由[组长工作流](../../github-direct.md)核验和派发，已有独立工作区。只复用本页 Stage 2–8 的容器、需求、TDD 和回归方法及 Stage 10 的站点核验。完成后由 Global 暂存，等待成员按队列交付。
 
 从项目根目录读取 `AGENTS.md`、`spec/modules.json` 和 `spec/requirements.json`。用本机 `.campus/member.local` 向缓冲站验证身份或已登记的 Gitee 别名。从工作单取得模块、层、冻结基线和可写路径。凭据只留在本机。
 

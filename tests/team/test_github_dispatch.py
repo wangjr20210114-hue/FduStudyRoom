@@ -31,7 +31,7 @@ class GitHubDispatchTests(unittest.TestCase):
         run = f"gh-{slot}-{layer}-{base}"
         state = {
             "id": run, "member": {"id": f"gh-{slot}", "modules": [module], "layer": layer},
-            "github": {"actor": (actor or owner)["id"], "slot": slot, "branch": "codex/six-workflow"},
+            "github": {"actor": (actor or owner)["id"], "slot": slot, "branch": "codex/final"},
             "modules": {module: {"worktree": str(self.root / slot / layer), "targets": [module + "-01"],
                                  "submission": None, "checkpoints": {}, "blocked": {}}},
         }

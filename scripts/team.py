@@ -221,6 +221,7 @@ def workflow_unblock(args):
     if not args.resolution.strip():raise PolicyError('BLOCKER_RESOLUTION_REQUIRED')
     with state_lock(path):
         state=read(path);item=state['modules'][args.module]
+        if state.get('handoff'):raise PolicyError('HANDOFF_FROZEN')
         if args.requirement not in item['blocked']:raise PolicyError('BLOCKER_NOT_FOUND')
         previous=item['blocked'].pop(args.requirement)
         for stage in STAGES[2:]:item['checkpoints'].pop(stage,None)

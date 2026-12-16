@@ -1,43 +1,46 @@
-# 六人协作分支
+# 最终版 · 一台电脑代跑，六人依次交付
 
-团队使用 [codex/six-workflow](https://github.com/wangjr20210114-hue/FduStudyRoom/tree/codex/six-workflow) 的 [campus-global](../../.agents/skills/campus-global/SKILL.md)。在 Codex 中打开该分支，首次使用由本人登录 GitHub。无需共享账号、令牌或缓冲站访问码。
+[专用分支 codex/final](https://github.com/wangjr20210114-hue/FduStudyRoom/tree/codex/final) 使用 [campus-global](../../.agents/skills/campus-global/SKILL.md)。整个批次在组长的同一份检出中完成，保留 `.campus` 下的工作区、测试收据和交付队列。旧分支继续使用原有流程。
 
-| 使用者 | 在 Codex 中输入 |
-| --- | --- |
-| 组长查看分工 | `$campus-global 查看六人分工和进度` |
-| 组长在一台电脑上调度 | `$campus-global 启动六人并行开发，完成后提交 GitHub` |
-| 每名成员在自己电脑上开发 | `$campus-global 继续我的需求，完成后提交 GitHub` |
-| 只提交已通过回归的工作单 | `$campus-global 提交我的工作单到 GitHub` |
+## 组长在 Codex 中说
 
-## 初始分工
+```text
+$campus-global 在本机代跑最终版，开启六个 Single，完成测试后暂存，先不推送。
+```
 
-| 代号 | GitHub | 负责范围 |
+组长只需登录自己的 Codex 和 GitHub。Global 为每个模块创建独立的工作单、工作区和容器。默认从后端开始，可在指令中指定前端。一个批次每个模块交付一份完整改动。先复验已经实现的行为，缺少证据时核对历史分析表和测试。没有真实差异时报告缺项，不能生成空提交。
+
+```text
+$campus-global 查看最终版交付队列，列出每一份的改动和下一位成员。
+```
+
+六份变更都通过测试并已暂存后才能开始推送。这一步还没有修改远端。第一份推送前可以撤回本地暂存并重测。交付开始后保持控制项目和基线不变，不要在该目录手动切分支、pull 或逐个复制文件。
+
+## 成员在组长电脑上核对并授权
+
+| 顺序 | 账号 | 分工 |
 | --- | --- | --- |
-| A | wangjr20210114-hue | M01 账号、角色、系统配置和全局调度 |
-| B | Zhangjiajin0522 | M02 教室、座位和占用 |
-| C | QSTHB | M03 座位预约、签到和违约 |
-| D | Monthlyaway | M04 整教室申请和审批 |
-| E | xht03 | M05 报修、维修和验收 |
-| F | YpuRbeaut14 | M06 通知、审计和统计 |
+| 1 · F | YpuRbeaut14 | M06 通知、邮件、审计和统计 |
+| 2 · A | wangjr20210114-hue | M01 账号、角色和权限 |
+| 3 · B | Zhangjiajin0522 | M02 教室、座位和占用 |
+| 4 · C | QSTHB | M03 预约、签到和违约 |
+| 5 · D | Monthlyaway | M04 整教室申请和审批 |
+| 6 · E | xht03 | M05 报修、维修和验收 |
 
-每个成员兼顾前后端。调整分工时，由协调人同步评审 [成员清单](../../spec/github-team.json) 和 [身份校验](../../tools/team/github_identity.py) 的数字 ID 顺序。
+邮箱验证依赖通知服务。教室与座位管理依赖账号权限。预约、审批、报修三个模块之间可以并行，交付时按 C、D、E 固定顺序排列。
 
-## 选一种协作方式
+每次只由当前成员核对模块差异，再由本人授权本机 GitHub CLI。可以让 Codex 打开 GitHub 的浏览器授权流程。不要向组长或助手发送密码、令牌、验证码。共享电脑上使用完毕后，由本人退出临时登录。无需切换 Codex 账号。
 
-- **组长代跑**。Global 为六个模块并行准备独立工作区，按客户端空闲名额启动 Single。每份提交署名为实际登录的组长。
-- **六人各自运行**。每人只领取本人模块。GitHub 上的提交由各自账号推送。成员在不同电脑工作时，派单锁、未提交进度和测试原始记录保存在各自本机。通过共享分支查看已推送的提交和 CI。不要让两种方式同时领取同一模块。
+```text
+$campus-global 核对当前 GitHub 账号，只推送队首 F 的改动，完成后停下。
+```
 
-## 交付边界
+之后依次换成 A、B、C、D、E。工具检查 GitHub 数字 ID、仓库写权限、工作单、测试收据、变更摘要和远端父提交。实际开发者记录为 Git 作者，当前授权成员记录为提交者。GitHub Actions 保留触发推送的账号。失败后原人重试，已有回执的提交不会重复推送。若出现冲突或历史分叉，暂停交付，保留现场交由人处理。
 
-本次为 2026-12-16 协调人对公共工作流的变更。保留 Windows 原生 Docker、WSL 和 macOS 本机 Docker 的环境选择，新增 [分派和恢复](../../.agents/skills/campus-global/references/github-direct.md)、[工作单入口](../../scripts/github_team.py) 和 [发布工具](../../tools/team/github_publish.py)。原缓冲站流程仍供旧工作单使用。
+## 发布条件
 
-1. 直交入口校验 GitHub 账号、仓库写权限、模块、工作单和会话。代码在各自的模块容器内开发和验证。
-2. 工作单需要基线、需求映射、测试设计、TDD、变异、回归和构建证据。发布只上传允许路径的差异，提交说明带需求 ID、工作单号和证据摘要，原始记录留在本机。
-3. 多人同时交付时，工具只重放路径互不重叠、差异一致的提交。重叠、历史分叉、权限不足或无法确认推送结果时保留现场，不强推。
-4. 本模式不调用缓冲站，不同步 Gitee。产品 CI 成功后沿用华为体验站的自动更新规则，正式生产仍需人工审批。
+- 工具基线和前五次推送运行 CI，跳过华为部署。
+- 第六次推送时检查批次基线、完整顺序、六份交付记录和推送身份。最终版本通过 CI 后自动更新 [华为体验站](https://studyroom.seatraces.com)。通过 [版本接口](https://studyroom.seatraces.com/version.json) 核对实际运行的提交号。
+- 本分支不使用缓冲站，不写 Gitee，不合并到主分支。其他分支的原有体验站发布规则保持不变。
 
-工作流约束仅覆盖通过该工具提交的改动。持有仓库写权限的人仍可使用普通 Git 命令。分支上的 GitHub Actions 负责推送后的验证。
-
-## 回归验证
-
-`python -B -m unittest discover -s tests/team -p "test_github*.py" -v` 覆盖名单、并发派单、恢复、路径与证据校验、六路并发推送、冲突和重复提交。测试使用临时仓库和模拟身份，不写真实远端。
+本次公共工作流变更由组长统一配置。详见[操作规程](../../.agents/skills/campus-global/references/github-direct.md)、[顺序交付](../../tools/team/final_delivery.py)和[部署检查](../../scripts/final_gate.py)。

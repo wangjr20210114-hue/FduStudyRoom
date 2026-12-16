@@ -6,8 +6,7 @@ import sys
 import tempfile
 
 from commits import message
-from github_identity import BRANCH, REPO, select_team
-from github_publish import publish
+from github_identity import BRANCH, select_team
 from policy import PolicyError, evidence_valid, git, git_run, guard, load, module_for
 import workflow as wf
 
@@ -115,6 +114,9 @@ def batch(root, actor, *, all_members=False, layer=None, requirements=None, star
         if len(existing) > 1:
             raise PolicyError("GITHUB_SELECT_LAYER_TO_RESUME")
         active = existing[0] if existing else None
+        frozen = [s for s in pending if s["github"]["slot"] == slot and s.get("handoff")]
+        if frozen and active is None and start:
+            raise PolicyError("SLOT_ALREADY_STAGED_IN_THIS_BATCH")
         if active and active["github"]["actor"] != actor["id"]:
             if not start and actor["coordinator"]:
                 return {"slot": slot, "module": module, "owner": owner["login"], "launch": False,
@@ -143,6 +145,8 @@ def batch(root, actor, *, all_members=False, layer=None, requirements=None, star
                "requirements": ids, "integration_dependencies": sorted({i for q in rows if q["id"] in ids
                                                                         for i in q.get("integration_dependencies", [])}),
                "published": {q: sha for (s, l, q), sha in delivered.items() if (s, l) == (slot, side)}}
+        if active and active.get("handoff"):
+            return {**job, "launch": False, "workflow": active["id"], "state": "STAGED"}
         if not start or not ids:
             return {**job, "launch": False, "workflow": active["id"] if active else None}
         if active:
@@ -181,22 +185,14 @@ def submit(root, actor, run, *, evidence=None, kind="feat", title=None, details=
         item = state["modules"][module]
         if item["submission"]:
             return item["submission"]
+        if state.get("handoff"):
+            return state["handoff"]
         current = status["dispatch"]
         if not current or current["workflow"] != run or not current["session"]:
             raise PolicyError("GITHUB_ATTACHED_SINGLE_REQUIRED")
         if status["next"]["stage"] != "upload":
             raise PolicyError("WORKFLOW_NOT_READY_TO_UPLOAD")
-        if wf.skill_manifest(root)["sha256"] != state["skills"]["sha256"]:
-            raise PolicyError("WORKFLOW_SKILL_VERSION_CHANGED")
-        tree = _checkout(root, state, module)
-        ids = sorted(wf.active_ids(item))
-        proof = Path(evidence) if evidence else tree / ".campus/tdd.local"
-        wf.before_upload(root, run, module, tree, proof, ids)
-        receipts = wf.read(proof)["requirements"]
-        evidence_valid({"requirements": {q: receipts[q] for q in ids}}, ids, strict=True)
-        paths = guard(tree, load(root), state["member"], module, state["base"])
-        patch = export_patch(tree, state["base"], paths)
-        wf.before_upload(root, run, module, tree, proof, ids)
+        ids, proof, paths, patch = validated_patch(root, state, module, evidence)
         catalogue = {q["id"]: q for q in wf.read(root / "spec/requirements.json")["requirements"]}
         side = state["member"]["layer"]
         if any(catalogue[q]["module"] != module or side not in catalogue[q]["layers"]
@@ -206,11 +202,30 @@ def submit(root, actor, run, *, evidence=None, kind="feat", title=None, details=
         text = message(kind, module, caption, details or [q + " " + catalogue[q]["title"] for q in ids], ids)
         checksum = item["checkpoints"]["regression"]["evidence_sha256"]
         text += f"Campus-Order: {run}\nCampus-Evidence: {checksum}\n"
-        sha = publish(root, base=state["base"], patch=patch, message=text, login=actor["login"], user_id=actor["id"])
-        receipt = {"id": sha, "state": "PUBLISHED", "provider": "github", "branch": BRANCH,
-                   "url": f"https://github.com/{REPO}/commit/{sha}", "actor": actor["login"],
-                   "requirements": ids, "patch_sha256": wf.digest(patch), "evidence_sha256": checksum}
-        item["submission"] = receipt
-        wf.event(state, "GITHUB_PUSH", module=module, commit=sha)
+        text += f"Campus-Batch: {state['base']}\nCampus-Slot: {state['github']['slot']}\n"
+        receipt = {"id": run, "state": "STAGED", "actor": actor["login"], "message": text,
+                   "requirements": ids, "paths": paths, "evidence": str(proof.resolve()),
+                   "patch_sha256": wf.digest(patch), "evidence_sha256": checksum}
+        state["handoff"] = receipt
+        wf.event(state, "STAGE_FOR_OWNER", module=module, digest=receipt["patch_sha256"])
         wf.save(path, state)
         return receipt
+
+
+def validated_patch(root, state, module, evidence):
+    run = state["id"]
+    item = state["modules"][module]
+    if state["base"] != git(root, "rev-parse", "HEAD").decode().strip():
+        raise PolicyError("GITHUB_BATCH_BASE_CHANGED")
+    if wf.skill_manifest(root)["sha256"] != state["skills"]["sha256"]:
+        raise PolicyError("WORKFLOW_SKILL_VERSION_CHANGED")
+    tree = _checkout(root, state, module)
+    ids = sorted(wf.active_ids(item))
+    proof = Path(evidence) if evidence else tree / ".campus/tdd.local"
+    wf.before_upload(root, run, module, tree, proof, ids)
+    receipts = wf.read(proof)["requirements"]
+    evidence_valid({"requirements": {q: receipts[q] for q in ids}}, ids, strict=True)
+    paths = guard(tree, load(root), state["member"], module, state["base"])
+    patch = export_patch(tree, state["base"], paths)
+    wf.before_upload(root, run, module, tree, proof, ids)
+    return ids, proof, paths, patch

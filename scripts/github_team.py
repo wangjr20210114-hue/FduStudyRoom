@@ -11,6 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/team"))
 import github_direct as direct
+import final_delivery
 from github_identity import BRANCH, REMOTE, REPO, authenticate, select_team
 from github_publish import AUTH, REF, transport_env
 from policy import PolicyError, git, git_run
@@ -35,6 +36,12 @@ def synchronize(root):
 
 def execute(args):
     actor = authenticate(ROOT)
+    if args.command == "queue":
+        return {**final_delivery.queue(ROOT), "authenticated": actor["login"]}
+    if args.command == "push":
+        return final_delivery.push(ROOT, actor, args.slot)
+    if args.command == "unstage":
+        return final_delivery.unstage(ROOT, actor, args.run)
     if args.command == "prepare":
         from join import development_tools
         direct.check_checkout(ROOT)
@@ -48,14 +55,15 @@ def execute(args):
         jobs = direct.batch(ROOT, actor, all_members=args.all, layer=args.layer,
                             requirements=ids, start=args.command == "start")
         return {"repo": REPO, "branch": BRANCH, "actor": actor["login"], "jobs": jobs}
-    if args.command == "submit":
+    if args.command in ("stage", "submit"):
         return direct.submit(ROOT, actor, args.run, evidence=args.evidence, kind=args.type,
                              title=args.summary, details=args.detail)
     result = direct.dispatch_direct(ROOT, args.run, args.command, actor,
                                     getattr(args, "ticket", None), getattr(args, "session", None))
     if args.command == "status":
-        item = wf.read(wf.state_path(ROOT, args.run))["modules"][result["module"]]
-        result.update(receipt=item["submission"], checkpoints=list(item["checkpoints"]))
+        state = wf.read(wf.state_path(ROOT, args.run))
+        item = state["modules"][result["module"]]
+        result.update(receipt=item["submission"] or state.get("handoff"), checkpoints=list(item["checkpoints"]))
     return result
 
 
@@ -63,19 +71,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("prepare")
+    commands.add_parser("queue")
+    commands.add_parser("push").add_argument("--slot", choices=list(final_delivery.ORDER), required=True)
+    commands.add_parser("unstage").add_argument("--run", required=True)
     for name in ("plan", "start"):
         sub = commands.add_parser(name)
         sub.add_argument("--all", action="store_true", help="Coordinator only, slots a to f")
         sub.add_argument("--layer", choices=["backend", "frontend"])
         sub.add_argument("--requirements", help="Personal scope, comma-separated requirement IDs")
-    for name in ("status", "attach", "release", "submit"):
+    for name in ("status", "attach", "release", "stage", "submit"):
         sub = commands.add_parser(name)
         sub.add_argument("--run", required=True)
         if name in ("attach", "release"):
             sub.add_argument("--ticket", required=True)
         if name == "attach":
             sub.add_argument("--session", required=True)
-        if name == "submit":
+        if name in ("stage", "submit"):
             sub.add_argument("--evidence")
             sub.add_argument("--type", default="feat")
             sub.add_argument("--summary")
