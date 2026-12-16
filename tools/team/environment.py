@@ -1,6 +1,8 @@
 """Recoverable local build and per-member Docker environments (Windows/macOS)."""
-import hashlib,io,json,os,platform,re,secrets,shutil,socket,subprocess,sys,tarfile,tempfile,time,urllib.request,uuid,zipfile
-from pathlib import Path
+import atexit,hashlib,io,json,os,platform,re,secrets,shutil,socket,subprocess,sys,tarfile,tempfile,time,urllib.request,uuid,zipfile
+from functools import lru_cache
+from pathlib import Path, PureWindowsPath, PurePosixPath
+import ntpath
 from contextlib import contextmanager
 from policy import PolicyError,module_for,git_run
 PG='postgres@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc'
@@ -21,20 +23,137 @@ def save(path,data):
     try:path.chmod(0o600)
     except OSError:pass
 
+_WSL_SHARE = re.compile(r'^\\\\wsl(?:\.localhost|\$)\\([^\\]+)(.*)$', re.I)
+
+
+def _probe(args):
+    try:
+        result = subprocess.run(args, capture_output=True, timeout=45)
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+    if result.returncode:
+        return ''
+    data = result.stdout
+    encoding = 'utf-16-le' if b'\0' in data else 'utf-8'
+    return data.decode(encoding, errors='replace').lstrip('\ufeff').strip()
+
+
+def _ready(dc):
+    version = _probe([*dc, 'info', '--format', '{{.OSType}} {{.ServerVersion}}'])
+    return version.startswith('linux ') and bool(_probe([*dc, 'compose', 'version', '--short']))
+
+
+@lru_cache(maxsize=8)
+def _hold_wsl(distro):
+    # WSL can suspend between two CLI calls even with dockerd running under systemd.
+    # The pipe closes on normal exit and on cancellation by the IDE.
+    process = subprocess.Popen(['wsl.exe', '-d', distro, '--exec', '/bin/cat'],
+                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+    def close():
+        process.stdin.close()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+    atexit.register(close)
+
+
+@lru_cache(maxsize=8)
+def _windows_docker(native, wsl, requested, explicit_context):
+    # Pin the route within a command, including the source and report checks.
+    if not requested and native and _ready([native]):
+        return (native,)
+    if explicit_context:
+        raise PolicyError('DOCKER_CONTEXT_UNAVAILABLE: check DOCKER_CONTEXT / DOCKER_HOST before switching engines')
+    if wsl:
+        installed = [s.strip() for s in _probe([wsl, '--list', '--quiet']).splitlines()
+                     if s.strip() and not s.strip().lower().startswith('docker-desktop')]
+        chosen = next((s for s in installed if s.casefold() == (requested or 'CampusStudyRoom').casefold()), None)
+        if not chosen and requested:
+            raise PolicyError('WSL_DISTRO_NOT_FOUND: check CAMPUS_WSL_DISTRO')
+        if not chosen and len(installed) > 1:
+            raise PolicyError('WSL_DISTRO_AMBIGUOUS: set CAMPUS_WSL_DISTRO to the team distribution')
+        if installed:
+            dc = ('wsl.exe', '-d', chosen or installed[0], '--exec', 'docker')
+            _hold_wsl(dc[2])
+            if _ready(dc):
+                return dc
+            raise PolicyError('WSL_DOCKER_NOT_READY: check Docker Engine and Compose in '+dc[2])
+    if native or requested:
+        raise PolicyError('DOCKER_NOT_READY: check the selected Linux engine and Compose')
+    raise PolicyError('DOCKER_MISSING: install Docker Desktop or a WSL engine with Compose')
+
+
 def docker(root):
-    # A WSL source path belongs to that distribution's engine, even if Docker
-    # Desktop has also installed a native Windows CLI on PATH.
-    match=re.match(r'^\\\\wsl(?:\.localhost|\$)\\([^\\]+)',str(root),re.I)
-    if os.name=='nt' and match:return ['wsl.exe','-d',match[1],'--exec','docker']
-    found=shutil.which('docker')
-    if found:return [found]
+    if os.name == 'nt':
+        share = _WSL_SHARE.match(str(root))
+        if share:
+            return ['wsl.exe', '-d', share[1], '--exec', 'docker']
+        if PureWindowsPath(root).drive:
+            return list(_windows_docker(shutil.which('docker'), shutil.which('wsl.exe'),
+                        os.environ.get('CAMPUS_WSL_DISTRO', '').strip(),
+                        bool(os.environ.get('DOCKER_CONTEXT') or os.environ.get('DOCKER_HOST'))))
+    found = shutil.which('docker')
+    if found:
+        return [found]
     raise PolicyError('DOCKER_MISSING: install Docker Desktop/Engine and start it; IDE absence is only a notice')
 
-def docker_path(path):
-    value=str(Path(path).resolve())
-    match=re.match(r'^\\\\wsl(?:\.localhost|\$)\\[^\\]+(.*)$',value,re.I)
-    if match:return match[1].replace('\\','/')
-    return value
+
+@lru_cache(maxsize=32)
+def _drive_mount(distro, drive):
+    # WSL automount.root is configurable. Ask the selected distribution once per drive.
+    mount = _probe(['wsl.exe', '-d', distro, '--exec', 'wslpath', '-a', drive+'/'])
+    if not mount.startswith('/') or '\n' in mount or '..' in PurePosixPath(mount).parts:
+        raise PolicyError('WSL_PATH_UNAVAILABLE: '+drive+' in '+distro)
+    return PurePosixPath(mount)
+
+
+def docker_path(path, dc=None):
+    if os.name != 'nt':
+        return str(Path(path).resolve())
+    value = ntpath.abspath(str(path))
+    if dc is None:
+        dc = docker(value)
+    if dc[:2] != ['wsl.exe', '-d']:
+        return str(Path(path).resolve())
+    if not value.startswith('\\\\'):
+        value = ntpath.realpath(value)
+    share = _WSL_SHARE.match(value)
+    if share and share[1].casefold() == dc[2].casefold():
+        return share[2].replace('\\', '/') or '/'
+    local = PureWindowsPath(value)
+    if not local.is_absolute() or not re.fullmatch('[a-zA-Z]:', local.drive):
+        raise PolicyError('WSL_PATH_UNSUPPORTED: use a local drive or the selected WSL distribution')
+    return str(_drive_mount(dc[2], local.drive.upper()).joinpath(*local.parts[1:]))
+
+
+def container_info(root):
+    dc = docker(root)
+    version = run(dc+['info','--format','{{.ServerVersion}}'])
+    if not version.split('.')[0].isdigit() or int(version.split('.')[0]) < 28:
+        raise PolicyError('DOCKER_28_REQUIRED_FOR_STRICT_NETWORK_ISOLATION')
+    return {'engine': version, 'compose': run(dc+['compose','version','--short']),
+            'runtime': 'wsl' if dc[:2] == ['wsl.exe','-d'] else 'native',
+            'distribution': dc[2] if dc[:2] == ['wsl.exe','-d'] else None,
+            'project_path': docker_path(root, dc)}
+
+
+def _watch_wsl_service(dc, compose, service, home):
+    """Keep WSL running only while our detached service is up."""
+    if dc[:2] != ['wsl.exe', '-d']:
+        return
+    cid = run(compose+['ps', '-q', service])
+    if not re.fullmatch('[0-9a-f]{64}', cid):
+        raise PolicyError('WSL_SERVICE_NOT_RUNNING: '+service)
+    marker = home/'wsl-wait.local'
+    if marker.exists():
+        last = json.loads(marker.read_text(encoding='utf-8'))
+        if last['container'] == cid and last['stamp'] and process_stamp(last['pid']) == last['stamp']:
+            return
+    waiter = subprocess.Popen(dc+['wait', cid], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+    save(marker, {'container':cid, 'pid':waiter.pid, 'stamp':process_stamp(waiter.pid)})
 
 def bind_identity(root,image,path):
     value=run(docker(root)+['run','--rm','--read-only','--network','none','--cap-drop','ALL','--mount','type=bind,src='+docker_path(path)+',dst=/probe,readonly','--entrypoint','/usr/bin/stat',image,'-c','%u:%g','/probe'])
@@ -105,11 +224,12 @@ def tools(root,install=False,_attempted=frozenset()):
     env['PATH']=str(Path(picked['node']).parent)+os.pathsep+str(Path(picked['java']).parent)+os.pathsep+env.get('PATH','')
     return picked,env,notices
 
-def sandbox_project(root,member,module,base,instance=""):
+def sandbox_project(root,member,module,base,instance="",dc=None):
     if not re.fullmatch('[0-9a-f]{40}',base):raise PolicyError('INVALID_BASE_COMMIT')
     if instance and not re.fullmatch('mutation-[0-9a-f]{12}',instance):raise PolicyError('INVALID_SANDBOX_INSTANCE')
     suffix=('-'+instance) if instance else ''
-    return 'fdu-'+hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:8]+'-'+member['id']+'-'+member['layer']+'-'+module.lower()+'-'+base[:8]+suffix
+    identity = docker_path(root,dc) if dc else str(Path(root).resolve())
+    return 'fdu-'+hashlib.sha256(identity.encode()).hexdigest()[:8]+'-'+member['id']+'-'+member['layer']+'-'+module.lower()+'-'+base[:8]+suffix
 
 def fixture_provider(ctx):
     if ctx['member']['layer']!='backend':return None
@@ -129,7 +249,7 @@ def _fixture_image(root):
     return image
 
 def _fixture_runner(root,ctx):
-    project=sandbox_project(ctx.get('policy_root',root),ctx['member'],ctx['module'],ctx['base'],ctx.get('instance',''))
+    project=sandbox_project(ctx.get('policy_root',root),ctx['member'],ctx['module'],ctx['base'],ctx.get('instance',''),docker(root))
     ids=run(docker(root)+['ps','-aq','--filter','label=com.docker.compose.project='+project,'--filter','label=com.docker.compose.service=runner']).split()
     if len(ids)>1:raise PolicyError('ENV_FIXTURE_AMBIGUOUS_RUNNER')
     return ids[0] if ids else None
@@ -199,7 +319,7 @@ def fixture_ready(root,worktree,ctx,allow_stopped=False):
     runner=_fixture_runner(root,ctx)
     if not runner:raise PolicyError('ENV_FIXTURE_RUNNER_NOT_READY')
     inspect=json.loads(run(docker(root)+['inspect',runner]))[0]
-    project=sandbox_project(ctx.get('policy_root',root),ctx['member'],ctx['module'],ctx['base'],ctx.get('instance',''))
+    project=sandbox_project(ctx.get('policy_root',root),ctx['member'],ctx['module'],ctx['base'],ctx.get('instance',''),docker(root))
     expected=run(docker(root)+['compose','-p',project,'-f',docker_path(compose),'config','--hash','runner']).split()[-1]
     labels=inspect['Config']['Labels'];mounts=inspect['Mounts'];fixture=[m for m in mounts if m['Destination']=='/opt/campus-fixtures']
     if inspect['Image']!=proof['trustedImage'] or labels.get('com.docker.compose.config-hash')!=expected or len(fixture)!=1 or fixture[0]['RW'] or fixture[0]['Source']!=docker_path(directory) or any('docker.sock' in m.get('Source','') for m in mounts):raise PolicyError('ENV_FIXTURE_RUNNER_CONFIG_MISMATCH: do not recreate an existing runner')
@@ -229,7 +349,7 @@ def _fixture_wait(root,containers):
 
 def sandbox(root,worktree,policy,member,ctx,start=False):
     ctx={**ctx,'member':member}
-    m=module_for(policy,ctx['module']);dc=docker(root);project=sandbox_project(ctx.get('policy_root',root),member,m['id'],ctx['base'],ctx.get('instance',''))
+    m=module_for(policy,ctx['module']);dc=docker(root);project=sandbox_project(ctx.get('policy_root',root),member,m['id'],ctx['base'],ctx.get('instance',''),dc)
     version=run(dc+['info','--format','{{.ServerVersion}}'])
     if int(version.split('.')[0])<28:raise PolicyError('DOCKER_28_REQUIRED_FOR_STRICT_NETWORK_ISOLATION')
     home=worktree/'.campus';home.mkdir(exist_ok=True)
@@ -244,6 +364,8 @@ def sandbox(root,worktree,policy,member,ctx,start=False):
             ready=fixture_ready(root,worktree,ctx)
             if ready['_containers']!=checked['_containers']:raise PolicyError('ENV_FIXTURE_CONTAINER_CHANGED_DURING_START')
             _fixture_database(root,compose,project,provider,create=False)
+        if start:
+            _watch_wsl_service(dc,dc+['compose','-p',project,'-f',docker_path(home/'sandbox.local.json',dc)],'runner',home)
         print('Existing runner and frozen fixture verified; no rebuild or recreation.')
         return
     if provider and start:
@@ -280,14 +402,20 @@ def sandbox(root,worktree,policy,member,ctx,start=False):
     compose=home/'sandbox.local.json';save(compose,data)
     if fixture:save(home/'fixture.local',{**fixture,'composeSha256':_fixture_hash(compose)})
     if start:
-        run(dc+['compose','-p',project,'-f',docker_path(compose),'up','-d','--wait'])
+        prefix=dc+['compose','-p',project,'-f',docker_path(compose,dc)]
+        run(prefix+['up','-d','--wait'])
         # Repair only the assigned layer's cache; do not scan the other image tree.
         helper=Path(__file__).with_name('cache.py').read_text(encoding='utf-8')
         cache_paths=['/opt/warm/m2','/cache/m2'] if member['layer']=='backend' else ['/opt/warm/frontend/node_modules','/workspace/frontend/node_modules']
-        run(dc+['compose','-p',project,'-f',docker_path(compose),'exec','-T','--user','0','runner','python3','-',*cache_paths],input=helper)
+        print('Preparing private '+member['layer']+' dependencies. Cold caches may take several minutes.',flush=True)
+        try:
+            run(prefix+['exec','-T','--user','0','runner','python3','-',*cache_paths],input=helper,timeout=1200)
+        except subprocess.TimeoutExpired as error:
+            raise PolicyError('CACHE_WARM_TIMEOUT: preserve the private volume and resume sandbox --start') from error
         if fixture:
             _fixture_database(root,compose,project,provider)
             fixture_ready(root,worktree,ctx)
+        _watch_wsl_service(dc,prefix,'runner',home)
     print('Private sandbox prepared; only assigned paths writable, no Docker socket, no other member credentials, private DB/network/caches. '+str(compose))
 
 def background(args,cwd,env,log):
@@ -314,7 +442,9 @@ def start_buffer(root,picked,env):
     root=Path(root);private=root/'.campus/buffer';runtime=json.loads((private/'runtime.local').read_text())
     compose={'name':'fdu-team-buffer','services':{'postgres':{'image':PG,'restart':'unless-stopped','environment':{'POSTGRES_DB':'campus_buffer','POSTGRES_USER':'campus_buffer','POSTGRES_PASSWORD':runtime['postgres_password']},'ports':['127.0.0.1:'+str(runtime['postgres_port'])+':5432'],'volumes':['data:/var/lib/postgresql'],'healthcheck':{'test':['CMD-SHELL','pg_isready -U campus_buffer -d campus_buffer'],'interval':'2s','retries':20}}},'volumes':{'data':{}}}
     path=private/'compose.local.json';save(path,compose);dc=docker(root)
-    run(dc+['compose','-f',docker_path(path),'up','-d','--wait'])
+    prefix=dc+['compose','-f',docker_path(path,dc)]
+    run(prefix+['up','-d','--wait'])
+    _watch_wsl_service(dc,prefix,'postgres',private)
     env={**env,'CAMPUS_BUFFER_CONFIG':str(private/'config.local'),'CAMPUS_BUFFER_DB_URL':f"jdbc:postgresql://127.0.0.1:{runtime['postgres_port']}/campus_buffer",'CAMPUS_BUFFER_DB_USER':'campus_buffer','CAMPUS_BUFFER_DB_PASSWORD':runtime['postgres_password'],'SERVER_PORT':str(runtime['server_port'])}
     jar=next(p for p in (root/'tools/buffer/backend/target').glob('*.jar') if not p.name.endswith('.original'))
     jar=runtime_jar(jar,private)
@@ -409,7 +539,10 @@ def start_application(root,picked,env):
     for name in ['resource','workflow']:
         services[name+'-db']={'image':PG,'restart':'unless-stopped','environment':{'POSTGRES_DB':'fdu_'+name,'POSTGRES_USER':'campus_'+name,'POSTGRES_PASSWORD':runtime[name+'_password']},'ports':['127.0.0.1:'+str(runtime[name+'_db_port'])+':5432'],'volumes':[name+'_data:/var/lib/postgresql'],'healthcheck':{'test':['CMD-SHELL','pg_isready -U campus_'+name+' -d fdu_'+name],'interval':'2s','retries':25}}
     compose=private/'compose.local.json';save(compose,{'name':project,'services':services,'volumes':{'resource_data':{},'workflow_data':{}}})
-    run(docker(root)+['compose','-f',docker_path(compose),'up','-d','--wait'])
+    dc=docker(root)
+    prefix=dc+['compose','-f',docker_path(compose,dc)]
+    run(prefix+['up','-d','--wait'])
+    _watch_wsl_service(dc,prefix,'resource-db',private)
     common={**env,'SPRING_PROFILES_ACTIVE':'local','SERVER_ADDRESS':'127.0.0.1','CAMPUS_AUTH_SIGNING_KEY':runtime['signing_key'],'CAMPUS_AUTH_SERVICE_KEY':runtime['service_key'],'CAMPUS_AUTH_MODE':'password'}
     for name in ['resource','workflow']:
         jar=next(p for p in (native/'backend'/ (name+'-service')/'target').glob('*.jar') if not p.name.endswith('.original'))

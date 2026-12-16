@@ -41,6 +41,15 @@ def skill_manifest(root):
     for name in ("scripts/team.py","tools/team/workflow.py","tools/team/recording.py","tools/team/pilot.py","tools/team/test_reports.py","tools/team/policy.py","tools/team/environment.py","tools/team/cache.py","tools/team/members.py","tools/team/commits.py","tools/team/delivery.py"):
         path=Path(root)/name
         if path.is_file():engine[name]=digest(path.read_bytes())
+    for name in ("scripts/github_team.py", "spec/github-team.json", "tools/team/github_identity.py",
+                 "tools/team/github_direct.py", "tools/team/github_publish.py"):
+        path = Path(root) / name
+        if path.is_file():
+            engine[name] = digest(path.read_bytes())
+    folder = Path(root) / ".agents/skills/campus-global"
+    for path in sorted(folder.rglob("*")):
+        if path.is_file() and path.suffix in (".md", ".py", ".yaml"):
+            engine[path.relative_to(root).as_posix()] = digest(path.read_bytes())
     return {"files":entries,"engine":engine,"sha256":digest(json.dumps({"files":entries,"engine":engine},sort_keys=True).encode())}
 
 def source_snapshot(worktree, context, destination=None):
@@ -168,7 +177,7 @@ def event(state, action, **detail):
     state["updated_at"] = now()
     state["history"].append({"at": state["updated_at"], "action": action, **detail})
 
-def open_workflow(root, member, requirements, selected=None, selected_requirements=None):
+def open_workflow(root, member, requirements, selected=None, selected_requirements=None, *, github=None):
     root=Path(root); base=git(root,"rev-parse","HEAD").decode().strip()
     if base != member.get("baseline"):raise PolicyError("BASELINE_CHANGED")
     if not git(root,"show",base+":spec/modules.json",check=False):raise PolicyError("PUBLISH_OPTIMIZED_BASELINE_FIRST")
@@ -195,16 +204,21 @@ def open_workflow(root, member, requirements, selected=None, selected_requiremen
             state=read(path)
             if state["base"]!=base or state["member"]["id"]!=member["id"] or state["member"]["layer"]!=member["layer"] or state["member"]["modules"]!=member["modules"]:raise PolicyError("WORKFLOW_IDENTITY_OR_BASELINE_CHANGED")
             if state.get("scope")!=scope:raise PolicyError("WORKFLOW_REQUIREMENT_SCOPE_CHANGED")
+            if state.get("github") != github:raise PolicyError("WORKFLOW_DELIVERY_OR_ACTOR_CHANGED")
             if state["skills"]["sha256"]!=manifest["sha256"]:raise PolicyError("WORKFLOW_SKILL_VERSION_CHANGED: preserve the old run; review an upgrade before resuming")
         else:
             if scope and any(available[q].get("state") not in RUNNABLE for q in scope["requirements"]):raise PolicyError("WORKFLOW_REQUIREMENT_NOT_RUNNABLE")
             public={k:member[k] for k in ("id","layer","modules")}
             state={"version":2,"id":identifier,"base":base,"member":public,"skills":manifest,"modules":{},"history":[]}
             if scope:state["scope"]=scope
+            if github is not None:
+                state["github"] = github
             for module in member["modules"]:
                 targets=[q["id"] for q in requirements if q["module"]==module and q.get("state") in RUNNABLE and q.get("execution_owner","member")=="member" and (not scope or q["id"] in scope["requirements"])]
                 definition=module_for(load(root),module)
                 state["modules"][module]={"targets":targets,"blocked":{},"checkpoints":{},"worktree":str(root/".campus/worktrees"/member["id"]/member["layer"]/definition["key"]/base[:12]),"submission":None}
+                if github is not None:
+                    state["modules"][module]["worktree"] = str(root / ".campus/direct" / identifier)
             writing={m for m,item in state["modules"].items() if item["targets"]}
             for other_path in (root/".campus/workflows").glob("*/state.local"):
                 if other_path==path:continue

@@ -104,6 +104,8 @@ def worktree(args):
 
 def task(args):
     p=Path(args.worktree).resolve();ctx=json_file(p/'.campus/task.local')
+    if args.command=='submit' and ctx.get('delivery')=='github':
+        raise PolicyError('USE_GITHUB_TEAM_SUBMIT')
     if args.command in ('submit','github-export') and ctx.get('mode')=='mutation':raise PolicyError('MUTATION_COPY_CANNOT_SUBMIT')
     member=ctx['member'];policy=load(ROOT)
     paths=guard(p,policy,member,ctx['module'],ctx['base'])
@@ -229,6 +231,7 @@ def workflow_unblock(args):
 def main():
     parser=argparse.ArgumentParser();sub=parser.add_subparsers(dest='command',required=True)
     sub.add_parser('init-buffer')
+    sub.add_parser('container-info')
     p=sub.add_parser('github-retry');p.add_argument('--submission',required=True)
     p=sub.add_parser('install-skills');p.add_argument('--client',choices=['codex','claude'],default='codex');p.add_argument('--skills-dir');p.add_argument('--check',action='store_true')
     p=sub.add_parser('workflow');p.add_argument('identity');p.add_argument('--layer',choices=['frontend','backend']);p.add_argument('--module');p.add_argument('--preview',action='store_true');p.add_argument('--requirements',help='Comma-separated complete requirement IDs; freeze this run scope')
@@ -249,6 +252,9 @@ def main():
     p=sub.add_parser('build');p.add_argument('--install',action='store_true');p.add_argument('--start',action='store_true');p.add_argument('--buffer',action='store_true')
     args=parser.parse_args()
     if args.command=='init-buffer':init_buffer(args)
+    elif args.command=='container-info':
+        from environment import container_info
+        print(json.dumps(container_info(ROOT),ensure_ascii=False))
     elif args.command=='github-retry':github_retry(args)
     elif args.command=='install-skills':install_skills(args)
     elif args.command=='plan':plan(args)

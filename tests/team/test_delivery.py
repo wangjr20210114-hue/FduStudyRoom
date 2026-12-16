@@ -48,7 +48,7 @@ class GitHubExportTests(unittest.TestCase):
    base=git(root,'rev-parse','HEAD').decode().strip();work=parent/'member';git(root,'worktree','add','--detach',str(work),base)
    page=work/'frontend/src/modules/resource/Room.vue';page.parent.mkdir(parents=True);page.write_text('<template>Room</template>\n');git(work,'add','.')
    before=git(work,'diff','--cached','--binary',base)
-   bare=parent/'github.git';subprocess.run(['git','init','--bare',str(bare)],capture_output=True,check=True)
+   bare=parent/'github.git';git(parent,'init','--bare',str(bare))
    context={'base':base,'module':'M02','member':{'id':'b','layer':'frontend','modules':['M02']}}
    ack={'id':'11111111-1111-4111-8111-111111111111'};original=subprocess.run
    def local_push(command,*args,**kwargs):

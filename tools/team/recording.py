@@ -104,9 +104,10 @@ def record(root,args,execute=subprocess.run):
         parent=Path(ctx["parent_worktree"]);parent_context=read(parent/".campus/task.local")
         if source_snapshot(parent,parent_context)["sha256"]!=ctx["parent_source_sha256"]:raise PolicyError("PARENT_CHANGED_DURING_MUTATION")
         source["parent_sha256"]=ctx["parent_source_sha256"]
-    project=sandbox_project(ctx.get("policy_root",root),member,ctx["module"],ctx["base"],ctx.get("instance",""))
+    dc=docker(root)
+    project=sandbox_project(ctx.get("policy_root",root),member,ctx["module"],ctx["base"],ctx.get("instance",""),dc)
     compose=worktree/".campus/sandbox.local.json"
-    prefix=docker(root)+["compose","-p",project,"-f",docker_path(compose),"exec","-T","runner"]
+    prefix=dc+["compose","-p",project,"-f",docker_path(compose,dc),"exec","-T","runner"]
     if reports:
         execute(prefix+["mkdir","-p","/tmp/campus-reports"],check=True,capture_output=True)
         # Delete only validated report files in this task container, never arbitrary source or host paths.

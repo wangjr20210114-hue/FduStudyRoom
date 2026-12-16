@@ -2,6 +2,8 @@
 
 本规则约束业务成员的限界开发；协调人按用户授权优化基线时另行记录公共变更并交付评审，不冒充普通模块任务。
 
+**GitHub 协作分支例外（2026-12-16）**：用户授权在 `wangjr20210114-hue/FduStudyRoom` 的 `codex/six-workflow` 分支临时直交。此模式由 `campus-global` 调用 `scripts/github_team.py`，用本机 GitHub 账号、数值 ID、仓库写权限和 `spec/github-team.json` 核验分工，取代下文的缓冲站身份及交付步骤。组长可代管六个模块，提交署名仍为实际操作者。每单保留模块隔离、测试证据和回归，禁止自动处理冲突、强推、合并和直推主分支。此模式不联系缓冲站，不进入 Gitee 队列。旧工作单继续使用原流程。
+
 读取 `spec/modules.json`、`spec/requirements.json` 和当前任务所属 skill。应用栈固定为 TypeScript/Vue 3、Java 21/Spring Boot 4.1.2、PostgreSQL；Python仅用于开发工具。
 
 - 本次身份、模块、前后端层由缓冲站已登记成员及工作单决定，用户名不构成认证。只能写 manifest 对应路径；冻结公共文件的改动另提基线变更，由协调人评审。

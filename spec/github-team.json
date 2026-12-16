@@ -1,0 +1,13 @@
+{
+  "host": "github.com",
+  "repo": "wangjr20210114-hue/FduStudyRoom",
+  "branch": "codex/six-workflow",
+  "members": [
+    {"slot": "a", "module": "M01", "login": "wangjr20210114-hue", "id": 233705592, "coordinator": true},
+    {"slot": "b", "module": "M02", "login": "Zhangjiajin0522", "id": 290009384, "coordinator": false},
+    {"slot": "c", "module": "M03", "login": "QSTHB", "id": 235005621, "coordinator": false},
+    {"slot": "d", "module": "M04", "login": "Monthlyaway", "id": 102352706, "coordinator": false},
+    {"slot": "e", "module": "M05", "login": "xht03", "id": 122265237, "coordinator": false},
+    {"slot": "f", "module": "M06", "login": "YpuRbeaut14", "id": 184973311, "coordinator": false}
+  ]
+}

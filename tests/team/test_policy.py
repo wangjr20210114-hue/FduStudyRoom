@@ -50,10 +50,10 @@ class OwnershipTests(unittest.TestCase):
   with self.assertRaises(PolicyError):verify_patch(ROOT,self.member,'M02',patch('AGENTS.md'),self.policy)
  def test_publication_pushes_only_feature_ref_to_local_bare_remote(self):
   with tempfile.TemporaryDirectory() as directory:
-   root=Path(directory);repo=root/'repo';remote=root/'remote.git';repo.mkdir();git(repo,'init');git(repo,'config','user.name','Test');git(repo,'config','user.email','test@example.invalid');(repo/'a').write_text('x');git(repo,'add','.');git(repo,'commit','-m','reviewed');subprocess.run(['git','init','--bare',str(remote)],check=True,capture_output=True)
+   root=Path(directory);repo=root/'repo';remote=root/'remote.git';repo.mkdir();git(repo,'init');git(repo,'config','user.name','Test');git(repo,'config','user.email','test@example.invalid');(repo/'a').write_text('x');git(repo,'add','.');git(repo,'commit','-m','reviewed');git(root,'init','--bare',str(remote))
    branch='buffer/m02/00000000-0000-0000-0000-000000000001';git(repo,'branch',branch);commit=git(repo,'rev-parse','HEAD').decode().strip()
    result=publish({'enabled':True,'repository':str(repo),'remote':str(remote),'giteeApiToken':''},{'result':{'branch':branch,'commit':commit}})
-   self.assertEqual('BRANCH_PUSHED_MR_CREDENTIAL_MISSING',result['code']);self.assertEqual(commit,git(remote,'rev-parse','refs/heads/'+branch).decode().strip());self.assertNotEqual(0,subprocess.run(['git','--git-dir',str(remote),'show-ref','--verify','refs/heads/main'],capture_output=True).returncode)
+   self.assertEqual('BRANCH_PUSHED_MR_CREDENTIAL_MISSING',result['code']);self.assertEqual(commit,git(remote,'rev-parse','refs/heads/'+branch).decode().strip());self.assertEqual(1,git_run(remote,'show-ref','--verify','--quiet','refs/heads/main',check=False).returncode)
 class EvidenceTests(unittest.TestCase):
  def evidence(self):
   def item(code,log):return {'exit_code':code,'command':['npm','test'],'log':log,'sha256':hashlib.sha256(log.encode()).hexdigest(),'expected_assertion':'seat already reserved'}
